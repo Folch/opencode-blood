@@ -11,37 +11,91 @@ verdicts without being told.
 0. **Skill (done).** `skill/SKILL.md` carries the knowledge: inner loop
    vs finish gate, store semantics, ownership rules, effects,
    diagnostics, pitfalls. Works without any plugin.
-1. **Plugin with skill + command (skeleton in `plugin/index.ts`).**
-   Registers the skill via `ctx.skill.transform` and a `/blood-test`
-   command via `ctx.command.transform`. The command is a stub because
-   shell execution from a v2 plugin is unconfirmed.
-2. **Auto-test after edits.** Subscribe to the file-edit event, run
-   `blood test` in the project directory when a `.blood` file changes,
-   report through `ctx.session.synthetic`. Blocked on confirming the
-   event type name and shell execution.
-3. **Permissions and safety.** Blood is pre-alpha; `blood run` executes
-   compiled code. Any plugin that triggers runs should go through
-   `ctx.permission.assert` with an explicit action, not silently.
+1. **Plugin with skill, tools and command (done).** `plugin/index.ts`
+   registers the skill, three tools (`blood_test`, `blood_check`,
+   `blood_run`) and a `/blood-test` command that runs the test and posts
+   the verdict without a model step.
+2. **Auto-test after edits (done).** A `filesystem.changed` watcher
+   re-runs `blood test` once `.blood` edits settle (1.5 s debounce) and
+   posts the verdict into the sessions of that location. Active only in
+   directories holding a `package.blood`; disable with the `autoTest`
+   option.
+3. **Permissions and safety (done).** Blood is pre-alpha and `blood
+   run` executes compiled code: the `blood_run` tool goes through
+   `ctx.permission.assert` (action `blood-run`) before spawning. The
+   watcher and the other tools only run check-style commands.
 
-## Verified API surface (docs read 23 Dec 2026)
+## Verified API surface
 
-- `Plugin.define({ id, setup(ctx) })` from `@opencode/plugin`
-- `ctx.skill.transform(editor.add/update/remove)`, `Skill.ID.make`
-- `ctx.command.transform(editor.add({ name, description, execute }))`
-- `ctx.event.subscribe({ types, signal })`
-- `ctx.session.prompt / synthetic / interrupt`
-- `ctx.permission.assert`
-- Local plugin directory loads `index.ts` as the server part
+Read 23 Dec 2026 from docs/build/plugins/server and docs/build/api
+(openapi.json), cross-checked against the installed v2.2.0 bundle:
 
-## Open questions
+- `Plugin.define({ id, setup(ctx) })`; `ctx.location.directory`;
+  `ctx.options` (object form in `opencode.jsonc`).
+- `ctx.skill.transform` with `Skill.ID.make` / `Skill.Name.make` /
+  `Skill.Info.fields.path.make`; skill entries carry `path` and
+  `content`.
+- `ctx.command.transform`; `execute({ sessionID, prompt, delivery })`.
+- `ctx.tool.transform`; `editor.add({ name, description, input,
+  execute })`; executors receive `context.signal`, `context.sessionID`,
+  `context.agent`, `context.messageID`, `context.id`.
+- `ctx.permission.assert({ sessionID, agent, source, action,
+  resources, save })`; a deny rejects with a `Tool.Error` the model
+  sees.
+- `ctx.event.subscribe({ types, signal })`. The file-change event is
+  **`filesystem.changed`** with `{ data: { file, event: "add" |
+  "change" | "unlink" }, location: { directory } }`. (An earlier draft
+  guessed `file.edited`; that string exists in the bundle but is not
+  the V2 event in the public schema — `filesystem.changed` is.)
+- `ctx.session.synthetic({ sessionID, text })`;
+  `ctx.session.list({ directory, limit })` returns `{ data: [...],
+  cursor }` and `Session.Info` carries `id`.
+- Shell execution: V2 has **no** `ctx.$` helper. The server part runs
+  in the Node server process, so `node:child_process` is used inside
+  tool executors (`plugin/runner.ts`), the same runtime class as the
+  docs' `fetch`/`Buffer`/`setInterval` examples. `runner.ts` has no
+  OpenCode imports and is unit tested with `node runner-test.ts
+  <project-dir>` (Node strips types natively since v23).
+- Long commands: executors honour `context.signal` and a 300 s
+  timeout; the watcher debounces so a burst of edits costs one test.
 
-- Shell execution from a v2 plugin: is there a `ctx.$` or equivalent?
-  The v1 API had it; v2 docs read so far do not show it.
-- Exact event type name and payload for file edits (`file.edited`?).
-- Whether a plugin may run long commands without blocking the session.
+## Options
+
+```jsonc
+{
+  "plugins": [
+    { "package": "./.opencode/plugins/opencode-blood", "options": { "autoTest": true, "bloodBin": "" } }
+  ]
+}
+```
+
+- `bloodBin`: path to the blood binary. Default resolution:
+  `$BLOOD_BIN`, then `~/.blood/bin/blood` (the server process PATH may
+  not include it), then bare `blood`.
+- `autoTest`: `false` disables the watcher (default true).
+
+## Testing status
+
+- `runner.ts`: standalone, verified with `node runner-test.ts` against
+  a real `blood new` project (verdict extraction and synthetic failure
+  formatting).
+- Plugin load, tool registration and a `blood_test` call through a
+  headless `opencode run` session (OpenCode v2.2.0 + the local model):
+  verified 23 Dec 2026; the model listed the three tools and reported
+  the real verdict line.
+- Watcher: NOT end-to-end verified in this environment. Three attempts
+  failed for test-harness reasons, not plugin errors (server log clean):
+  an external shell edit produced no observable `filesystem.changed`
+  delivery, and two agent-edit runs hung for unrelated model/service
+  reasons without touching the file. The subscription uses the
+  documented event and the synthetic posting path is the documented
+  API, but the trigger itself needs a real interactive session to
+  confirm. Until then treat the watcher as best-effort; `autoTest:
+  false` disables it.
 
 ## Non-goals
 
 - Not a Blood formatter or LSP; those exist elsewhere (Bloodier,
   blood-language-server).
-- Not publishing to npm until phase 2 works on a running server.
+- Not publishing to npm until the headless end-to-end run is green on
+  a release OpenCode version.
