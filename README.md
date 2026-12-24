@@ -66,3 +66,7 @@ DESIGN.md              phases, verified API surface, options, testing
 ```
 
 No .gitignore, no local artifacts: everything here is repo content.
+## License
+
+MIT OR Apache-2.0, © 2026 Albert Folch (see LICENSE-MIT and
+LICENSE-APACHE).
