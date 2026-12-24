@@ -83,15 +83,18 @@ Read 23 Dec 2026 from docs/build/plugins/server and docs/build/api
   headless `opencode run` session (OpenCode v2.2.0 + the local model):
   verified 23 Dec 2026; the model listed the three tools and reported
   the real verdict line.
-- Watcher: NOT end-to-end verified in this environment. Three attempts
-  failed for test-harness reasons, not plugin errors (server log clean):
-  an external shell edit produced no observable `filesystem.changed`
-  delivery, and two agent-edit runs hung for unrelated model/service
-  reasons without touching the file. The subscription uses the
-  documented event and the synthetic posting path is the documented
-  API, but the trigger itself needs a real interactive session to
-  confirm. Until then treat the watcher as best-effort; `autoTest:
-  false` disables it.
+- Watcher: NOT end-to-end verified in this environment, and after a
+  fourth attempt (24 Dec 06:23) the verdict is that `filesystem.changed`
+  does not reach the plugin subscription here at all: an agent
+  write-tool edit modified the file (mtime confirms) while the store
+  mtime stayed at the staging time and no synthetic message appeared in
+  the session; an external shell edit behaved the same; two agent-edit
+  runs hung on model timeouts with the server log clean of plugin
+  errors. The subscription uses the documented event schema and the
+  synthetic posting path the documented API, but the trigger needs an
+  environment where the event is emitted (possibly an interactive
+  TUI/desktop session) to confirm. Until then treat the watcher as
+  best-effort; `autoTest: false` disables it.
 
 ## Non-goals
 
