@@ -96,6 +96,14 @@ Read 23 Dec 2026 from docs/build/plugins/server and docs/build/api
   TUI/desktop session) to confirm. Until then treat the watcher as
   best-effort; `autoTest: false` disables it.
 
+  Open question for the next investigation: the only documented
+  emitter of `filesystem.changed` in the OpenCode docs is the
+  experimental per-file `experimental.fs.watch` (24 h expiry), which
+  this plugin does not call; the server also ships a built-in
+  `Config.Watcher`. Which environments emit the event broadly is
+  unresolved, so the watcher may simply never fire outside a TUI or
+  desktop session.
+
 ## Non-goals
 
 - Not a Blood formatter or LSP; those exist elsewhere (Bloodier,

@@ -122,6 +122,7 @@ export default Plugin.define({
             source: { type: "tool", messageID: context.messageID, id: context.id },
             action: "blood-run",
             resources: [entry],
+            save: [entry],
           })
           const res = await runBlood(bin, ["run", entry], dir, RUN_TIMEOUT_MS, context.signal)
           return { content: res.out.slice(-4000) }
@@ -155,34 +156,40 @@ export default Plugin.define({
           types: ["filesystem.changed"],
           signal: controller.signal,
         })) {
-          const file = event.data.file
-          const kind = event.data.event
-          if (kind === "unlink") continue
-          if (!file.endsWith(".blood")) continue
-          if (file.includes("/.blood/")) continue
-          const key = event.location.directory
-          const prev = timers.get(key)
-          if (prev !== undefined) clearTimeout(prev)
-          timers.set(
-            key,
-            setTimeout(() => {
-              timers.delete(key)
-              void (async () => {
-                try {
-                  const res = await runBlood(bin, ["test"], key, RUN_TIMEOUT_MS)
-                  const text =
-                    "blood test (auto, after editing " + file.split("/").pop() + "): " +
-                    summarizeBloodTest(res.out)
-                  const page = await ctx.session.list({ directory: key, limit: 5 })
-                  for (const session of page.data) {
-                    await ctx.session.synthetic({ sessionID: session.id, text })
+          try {
+            const file = event.data?.file
+            const kind = event.data?.event
+            if (typeof file !== "string" || file === "") continue
+            if (kind === "unlink") continue
+            if (!file.endsWith(".blood")) continue
+            if (file.includes("/.blood/")) continue
+            const key = event.location?.directory ?? dir
+            const prev = timers.get(key)
+            if (prev !== undefined) clearTimeout(prev)
+            timers.set(
+              key,
+              setTimeout(() => {
+                timers.delete(key)
+                void (async () => {
+                  try {
+                    const res = await runBlood(bin, ["test"], key, RUN_TIMEOUT_MS, controller.signal)
+                    const text =
+                      "blood test (auto, after editing " + file.split("/").pop() + "): " +
+                      summarizeBloodTest(res.out)
+                    const page = await ctx.session.list({ directory: key, limit: 5 })
+                    for (const session of page.data) {
+                      await ctx.session.synthetic({ sessionID: session.id, text })
+                    }
+                  } catch (err) {
+                    console.error("opencode-blood watcher:", String(err))
                   }
-                } catch (err) {
-                  console.error("opencode-blood watcher:", String(err))
-                }
-              })()
-            }, DEBOUNCE_MS),
-          )
+                })()
+              }, DEBOUNCE_MS),
+            )
+          } catch (err) {
+            // A malformed event must never kill the watcher loop.
+            console.error("opencode-blood watcher event:", String(err))
+          }
         }
       })()
       return () => {

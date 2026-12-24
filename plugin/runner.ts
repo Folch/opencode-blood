@@ -15,6 +15,10 @@ export interface BloodRun {
   timedOut: boolean
 }
 
+// Cap on captured output: a runaway blood test must not exhaust the
+// server process memory inside the timeout window.
+const MAX_OUT = 8 * 1024 * 1024
+
 // Resolve the blood binary: explicit option, then $BLOOD_BIN, then the
 // standard install at ~/.blood/bin/blood (the server process PATH may
 // not include it), then bare "blood" on PATH.
@@ -36,8 +40,13 @@ export function runBlood(
   signal?: AbortSignal,
 ): Promise<BloodRun> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ code: -1, out: "(aborted before start)", timedOut: false })
+      return
+    }
     const child = spawn(bin, args, { cwd, shell: false })
     let out = ""
+    let truncated = false
     let timedOut = false
     const kill = () => child.kill("SIGKILL")
     const timer = setTimeout(() => {
@@ -46,12 +55,19 @@ export function runBlood(
     }, timeoutMs)
     const onAbort = () => kill()
     signal?.addEventListener("abort", onAbort)
-    child.stdout.on("data", (d: Buffer) => {
-      out += d.toString()
-    })
-    child.stderr.on("data", (d: Buffer) => {
-      out += d.toString()
-    })
+    // Cap the buffer: a runaway blood test must not exhaust server memory.
+    const capture = (d: Buffer) => {
+      if (truncated) return
+      if (out.length + d.length > MAX_OUT) {
+        out += d.toString().slice(0, MAX_OUT - out.length)
+        out += "\n[opencode-blood: output truncated at " + MAX_OUT + " bytes]\n"
+        truncated = true
+      } else {
+        out += d.toString()
+      }
+    }
+    child.stdout.on("data", capture)
+    child.stderr.on("data", capture)
     child.on("error", (err: Error) => {
       clearTimeout(timer)
       signal?.removeEventListener("abort", onAbort)

@@ -22,8 +22,9 @@ Finish gate, once at the end: `blood check` and `blood lint` (plus
 
 Verdicts live in a store (`.blood/` in the project, or `--db DIR` /
 `$BLOOD_DB`). Two packages cannot share one store path; give each
-workspace its own. `--frozen` stops verdicts from auto-syncing disk
-edits.
+workspace its own. `--frozen` turns auto-sync off: verdicts no longer
+pick up disk edits, and the command refuses if a file has changed
+since the last load.
 
 ## Ownership, in brief
 
